@@ -25,7 +25,8 @@ product() { getprop ro.build.product 2>/dev/null; }
 hmg_version() { while read -r k v rest; do [ "$k" = version ] && { echo "$v"; return; }; done < "$D/installed.txt" 2>/dev/null; }
 
 # 맵에 함수 3개가 "찾은 항목"으로 있는가: missing의 값은 글자("...")이고 points의 값은 묶음({)이다
-mapped() { for id in $IDS; do grep -q "\"$id\": {" "$1" 2>/dev/null || return 1; done; return 0; }
+found() { n=0; for id in $IDS; do grep -q "\"$id\": {" "$1" 2>/dev/null && n=$((n + 1)); done; echo $n; }
+mapped() { [ "$(found "$1")" = 3 ]; }
 
 check() {
     pr=$(product)
@@ -54,38 +55,38 @@ give_up() {
     say "실패: $1"
     if clean && restore_map; then
         sync
-        state "failed 실패: $1. 원래 맵으로 되돌렸습니다."
+        state "failed iAP2 맵 등록 실패: $1. 원래 맵으로 되돌렸습니다."
     else
-        state "failed 실패: $1. 되돌리기도 실패했습니다. $BK/fix.log 를 확인해 주세요."
+        state "failed iAP2 맵 등록 실패: $1. 되돌리기도 실패했습니다. $BK/fix.log 를 확인해 주세요."
     fi
     return 1
 }
 
 apply() {
     mkdir -p "$BK" || return 1
-    w=$(check) || { say "$w"; state "failed $w"; return 1; }
+    w=$(check) || { say "$w"; state "failed iAP2 맵 등록 실패: $w"; return 1; }
     clean
     if mapped "$LM" && [ -f "$BK/local-map.before" ] && ! same "$LM" "$BK/local-map.after"; then
         say "맵은 이미 만들어짐(지난번에 확인 전에 끊김): 확인부터 이어서 함"
     elif mapped "$LM"; then
-        say "이미 들어 있음"; state "done 이미 들어 있습니다."; return 0
+        say "이미 들어 있음"; state "done iAP2 3/3개가 이미 등록되어 있습니다."; return 0
     else
-        put "$LM" "$BK/local-map.before" || { state "failed 백업을 만들지 못했습니다."; return 1; }
+        put "$LM" "$BK/local-map.before" || { state "failed iAP2 맵 등록 실패: 백업을 만들지 못했습니다."; return 1; }
         rm -f "$BK/map-check.before" "$BK/local-map.after"
-        if [ -f "$MC" ]; then put "$MC" "$BK/map-check.before" || { state "failed 백업을 만들지 못했습니다."; return 1; }; fi
-        state "running 맵을 만드는 중입니다(2~5분)."
+        if [ -f "$MC" ]; then put "$MC" "$BK/map-check.before" || { state "failed iAP2 맵 등록 실패: 백업을 만들지 못했습니다."; return 1; }; fi
+        state "running iAP2 맵을 만드는 중입니다(2~5분)."
         # car.json이 없는 폴더라 HMG-API는 차량 맵으로 고르지 않고, 매퍼가 코드 서명만 참고한다
         mkdir -p "$REF/ref/any/0" && put "$P/files/iap2.ref.json" "$REF/ref/any/0/iap2.json" 644 \
             && put "$P/files/iap2.patched.json" "$CAT" 644 || { give_up "정의 파일을 넣지 못함"; return 1; }
         hmgapid engine map-car --write > "$BK/map-car.txt" 2>&1 || { give_up "맵 만들기 오류(map-car.txt)"; return 1; }
         clean || { give_up "정의 파일을 되돌리지 못함"; return 1; }
-        mapped "$LM" || { give_up "이 차에서 함수 3개를 모두 찾지 못함(map-car.txt)"; return 1; }
+        mapped "$LM" || { give_up "$(found "$LM")/3개만 찾음"; return 1; }
     fi
     hmgapid engine verify-map > "$BK/verify-map.txt" 2>&1 || { give_up "차에서 맵 확인 실패(verify-map.txt)"; return 1; }
     put "$LM" "$BK/local-map.after" || { give_up "결과를 기록하지 못함"; return 1; }
     sync
     say "성공: iAP2 함수 3개를 맵에 넣음"
-    state "done 성공: 재부팅하면 적용됩니다."
+    state "done iAP2 3/3개 등록 완료. 재부팅하면 적용됩니다."
 }
 
 revert() {
@@ -104,8 +105,8 @@ status() {
     s=; [ -f "$BK/state" ] && read -r s < "$BK/state"
     if [ -f "$BK/pending" ]; then echo "iAP2 맵: 작업 대기 또는 진행 중입니다. 잠시 뒤 다시 눌러 주세요."
     elif [ -n "$s" ]; then
-        case "$s" in done*) mapped "$LM" || s="failed 맵이 다시 만들어져 수정이 빠졌습니다. 이 패키지를 다시 설치해 주세요." ;; esac
-        echo "iAP2 맵: ${s#* }"
+        case "$s" in done*) mapped "$LM" || s="failed iAP2 맵이 다시 만들어져 수정이 빠졌습니다. 이 패키지를 다시 설치해 주세요." ;; esac
+        echo "${s#* }"
     else echo "iAP2 맵: 아직 실행하지 않았습니다."; fi
 }
 

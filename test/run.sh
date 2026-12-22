@@ -4,7 +4,7 @@ X=$(cd "$(dirname "$0")/.." && pwd); H=$(cd "${HMGAPI_DIR:?HMG-API v1.1.0 폴더
 mkdir $T/cp $T/bin; (cd $H && sh tools/engine-classes.sh $T/cp 2>/dev/null)
 for c in sh cat grep cmp chmod mv rm mkdir sleep sync ls; do ln -s $(type -P $c) $T/bin/$c; done; mkdir $T/bin2; ln -s /usr/bin/rm $T/bin2/rm; J=$(command -v java)
 printf '#!/bin/sh\ncase $1 in ro.build.product) cat '$T'/product;; sys.boot_completed) echo 1;; esac\n' > $T/bin/getprop
-printf '#!/bin/sh\necho "$*" >> '$T'/toast\n' > $T/bin/am
+printf '#!/bin/sh\necho "$*" >> '$T'/am\n[ "$1" = start ] && [ -f '$T'/nopopup ] && echo "Error: Activity class does not exist."\nexit 0\n' > $T/bin/am
 cat > $T/bin/hmgapid <<S
 #!/bin/sh
 shift
@@ -20,7 +20,7 @@ r() { (cd $A && env -i PATH=$T/bin:$T/bin2 ROOT=$T/r IAP2FIX_DIR=$A sh "$@" 2>&1
 eng() { $T/bin/hmgapid engine "$@"; }
 D=$T/r/data/hmgapi; A=$T/r/data/nemesis/apps/local.hmgapi.iap2.v040; BK=$T/r/data/nemesis/backup/local.hmgapi.iap2.v040
 setup() { # setup <dex variant> <real|test sig>
-  rm -rf $T/r $T/vfail $T/slow $T/slow2 $T/toast; mkdir -p $D/state $T/r/system/app $T/r/system/framework $T/r/data/nemesis/apps
+  rm -rf $T/r $T/vfail $T/slow $T/slow2 $T/am $T/nopopup; mkdir -p $D/state $T/r/system/app $T/r/system/framework $T/r/data/nemesis/apps
   echo DL3.KOR.0000.V040.001.261103 > $T/product; printf 'ro.build.product=DL3.KOR.0000.V040.001.261103\nro.board.platform=tcc897x\n' > $T/r/props.txt
   (cd $H && python3 tools/maplib.py expand $D/maps >/dev/null); mkdir $D/maps/catalogue; cp $H/core/hookpoints/*.json $D/maps/catalogue/
   python3 -c 'import glob,json; [print(p["id"]) for f in sorted(glob.glob("'$H'/core/hookpoints/*.json")) for p in json.load(open(f))["points"]]' > $D/maps/points.txt
@@ -40,19 +40,21 @@ t "수정 전: 1.1.0은 난독화된 이름을 못 찾음(로그와 같은 이�
 t "수정 전 상태" "- - -" "$(pts)"
 r scripts/postinstall.sh >/dev/null; t "설치 스크립트 성공" 0 $?; has "작업 중 안내" "대기" "$(r bin/fix.sh status)"
 r bin/service.sh; t "수정 후: 세 함수를 이름이 아닌 문자열·서명으로 찾음" "f B C" "$(pts)"
-has "상태: 성공" "성공" "$(r bin/fix.sh status)"; t "maps/는 원래대로" y "$(maps_same)"
+has "상태: 등록 완료" "3/3개 등록 완료" "$(r bin/fix.sh status)"; t "maps/는 원래대로" y "$(maps_same)"
 t "다른 항목은 그대로, 3개만 늘어남" "True 3" "$(python3 -c 'import json;a=json.load(open("'$T/lm0'"));b=json.load(open("'$D'/state/local-map.json"));print(all(b["points"].get(k)==v for k,v in a["points"].items()) and a["files"]==b["files"], len(b["points"])-len(a["points"]))')"
 has "엔진: 훅 켜짐" "hooks on" "$(eng map)"; cp $D/state/local-map.json $T/lm1
-r bin/service.sh; t "다음 부팅: 아무 일 없음" y "$(cmp -s $D/state/local-map.json $T/lm1 && echo y)"
+t "팝업 한 번, 토스트 없음" "1 0" "$(grep -c '^start -n com.nemesis.manager/.DialogActivity --es nemesis_mode invalid --es nemesis_message iAP2 3/3개 등록 완료' $T/am) $(grep -c '^broadcast' $T/am)"
+r bin/service.sh; t "다음 부팅: 알림 없음" 1 "$(grep -c . $T/am)"; t "다음 부팅: 아무 일 없음" y "$(cmp -s $D/state/local-map.json $T/lm1 && echo y)"
 r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵과 확인 기록으로" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
 r scripts/postinstall.sh >/dev/null; r bin/service.sh; eng map-car --write >/dev/null; has "맵이 다시 만들어지면 알림" "다시 설치" "$(r bin/fix.sh status)"
 cp $D/state/local-map.json $T/lm2; r scripts/preuninstall.sh >/dev/null; t "그 뒤 삭제: 새 맵은 건드리지 않음" y "$(cmp -s $D/state/local-map.json $T/lm2 && echo y)"
-for c in "nosig test 코드가_다른_빌드" "twin test 같은_코드가_둘" "good real 실제_서명은_시험용_코드와_안_맞음"; do set -- $c; echo "--- 거부: $3"; setup $1 $2; r scripts/postinstall.sh >/dev/null; r bin/service.sh
-  has "실패로 끝남" "모두 찾지 못함" "$(r bin/fix.sh status)"; t "맵·정의 원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"; done
+for c in "nosig test 코드가_다른_빌드 2/3개만" "twin test 같은_코드가_둘 2/3개만" "good real 실제_서명은_시험용_코드와_안_맞음 1/3개만"; do set -- $c; echo "--- 거부: $3"; setup $1 $2; r scripts/postinstall.sh >/dev/null; r bin/service.sh
+  has "실패로 끝남, 찾은 개수" "$4" "$(r bin/fix.sh status)"; has "실패도 팝업" "$4" "$(cat $T/am)"; t "맵·정의 원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"; done
 echo "--- verify 실패"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh; has "실패 안내" "맵 확인 실패" "$(r bin/fix.sh status)"; t "원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"
 echo "--- 도중 전원 꺼짐"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/slow; r bin/fix.sh apply >/dev/null; t "정의 파일이 바뀐 채 멈춤" "" "$(maps_same)"; rm $T/slow; r bin/service.sh; t "다음 부팅에 이어서 성공" "f B C" "$(pts)"; t "maps/ 원래대로" y "$(maps_same)"
 r scripts/preuninstall.sh >/dev/null; t "백업은 수정 전 것" y "$(cmp -s $D/state/local-map.json $T/lm0 && echo y)"
 echo "--- 맵은 썼고 확인 전에 꺼짐"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/slow2 $T/vfail; r bin/fix.sh apply >/dev/null; rm $T/slow2; r bin/service.sh >/dev/null; has "다음 부팅에 확인을 건너뛰지 않음" "맵 확인 실패" "$(r bin/fix.sh status)"; t "원래대로" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; maps_same)"
+echo "--- 팝업을 못 여는 NEMESIS"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/nopopup; r bin/service.sh >/dev/null; has "토스트로 대신" "TOAST_MESSAGE iAP2 3/3개 등록 완료" "$(grep ^broadcast $T/am)"
 echo "--- 세 번 중단"; setup good test; r scripts/postinstall.sh >/dev/null; echo 3 > $BK/tries; r bin/service.sh; has "멈춤" "세 번" "$(r bin/fix.sh status)"; t "대기 표시 지움" n "$([ -f $BK/pending ] && echo y || echo n)"
 echo "--- 설치 거부"; setup good test
 echo DL3.KOR.0000.V039.001.260902 > $T/product; r scripts/postinstall.sh >/dev/null; t "260902 차" 1 $?; echo DL3.KOR.0000.V040.001.261103 > $T/product
