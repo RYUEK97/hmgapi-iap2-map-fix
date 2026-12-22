@@ -1,0 +1,9 @@
+[nemesis]
+version=1.1
+type=list
+
+[package.0]
+path=packages/local.hmgapi.iap2.v040.zip
+name=HMG-API iAP2 Map Fix (V040.261103)
+short-desc=261103 무선 카플레이용 iAP2 맵 수정(시험판 0.1.1)
+published=2026-12-22

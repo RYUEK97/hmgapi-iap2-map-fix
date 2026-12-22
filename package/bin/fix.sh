@@ -1,0 +1,112 @@
+#!/system/bin/sh
+# HMG-API 1.1.0의 차량 맵(state/local-map.json)에 261103의 iAP2 연결 함수 3개를 넣는다.
+#   fix.sh check | apply | revert | status
+# 바꾸는 것: state/local-map.json, state/map-check.json (둘 다 HMG-API 엔진이 다시 씀).
+# maps/catalogue/iap2.json과 maps/zz-iap2fix는 맵을 만드는 동안만 바꾸고 끝나면 되돌린다.
+# /system은 건드리지 않는다. 내비에는 sed·awk·head·tail·wc가 없어 쓰지 않는다. ROOT는 시험용.
+ROOT=${ROOT:-}
+PATH=$PATH:/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
+P=${IAP2FIX_DIR:-/data/nemesis/apps/local.hmgapi.iap2.v040}
+D=$ROOT/data/hmgapi
+BK=$ROOT/data/nemesis/backup/local.hmgapi.iap2.v040
+LM=$D/state/local-map.json
+MC=$D/state/map-check.json
+CAT=$D/maps/catalogue/iap2.json
+REF=$D/maps/zz-iap2fix
+IDS="iap2.service.set_device_serial iap2.service.receive_connect iap2.service.receive_disconnect"
+umask 077
+
+say() { echo "$1"; [ -d "$BK" ] && echo "$1" >> "$BK/fix.log"; }
+state() { echo "$1" > "$BK/state"; }
+same() { [ -f "$1" ] && [ -f "$2" ] && cmp "$1" "$2" >/dev/null 2>&1; }
+# 임시 파일에 쓰고 내용을 확인한 뒤 바꾼다(중간에 전원이 나가도 반쪽 파일이 남지 않게)
+put() { cat "$1" > "$2.iap2fix" && same "$1" "$2.iap2fix" && chmod "${3:-600}" "$2.iap2fix" && mv "$2.iap2fix" "$2"; }
+product() { getprop ro.build.product 2>/dev/null; }
+hmg_version() { while read -r k v rest; do [ "$k" = version ] && { echo "$v"; return; }; done < "$D/installed.txt" 2>/dev/null; }
+
+# 맵에 함수 3개가 "찾은 항목"으로 있는가: missing의 값은 글자("...")이고 points의 값은 묶음({)이다
+mapped() { for id in $IDS; do grep -q "\"$id\": {" "$1" 2>/dev/null || return 1; done; return 0; }
+
+check() {
+    pr=$(product)
+    case "$pr" in *.KOR.*.V040.*.261103) ;; *) echo "대상이 아닌 내비 버전: ${pr:-읽지 못함} (V040 / 261103 국내용만)"; return 1 ;; esac
+    v=$(hmg_version)
+    [ "$v" = 1.1.0 ] || { echo "HMG-API 1.1.0에서만 씁니다 (지금: ${v:-없음})"; return 1; }
+    [ -f "$LM" ] && grep -q '"whole": true' "$LM" || { echo "이 차에서 만든 HMG-API 맵이 없습니다. Korea Projection 설정을 먼저 마쳐 주세요"; return 1; }
+    grep -q "\"product\": \"$pr\"" "$LM" || { echo "HMG-API 맵이 지금 내비 버전의 것이 아닙니다"; return 1; }
+    same "$CAT" "$P/files/iap2.stock.json" || same "$CAT" "$P/files/iap2.patched.json" || { echo "HMG-API의 iAP2 정의 파일이 1.1.0 순정과 달라 멈춥니다"; return 1; }
+    return 0
+}
+
+# 맵 만들기용으로 잠깐 바꾼 것을 되돌린다
+clean() {
+    r=0
+    if same "$CAT" "$P/files/iap2.patched.json"; then put "$P/files/iap2.stock.json" "$CAT" 644 || r=1; fi
+    rm -f "$CAT.iap2fix" "$LM.iap2fix" "$MC.iap2fix"
+    if [ -d "$REF" ]; then rm -r "$REF" || r=1; fi
+    return $r
+}
+restore_map() {
+    put "$BK/local-map.before" "$LM" || return 1
+    if [ -f "$BK/map-check.before" ]; then put "$BK/map-check.before" "$MC"; else rm -f "$MC"; fi
+}
+give_up() {
+    say "실패: $1"
+    if clean && restore_map; then
+        sync
+        state "failed 실패: $1. 원래 맵으로 되돌렸습니다."
+    else
+        state "failed 실패: $1. 되돌리기도 실패했습니다. $BK/fix.log 를 확인해 주세요."
+    fi
+    return 1
+}
+
+apply() {
+    mkdir -p "$BK" || return 1
+    w=$(check) || { say "$w"; state "failed $w"; return 1; }
+    clean
+    if mapped "$LM" && [ -f "$BK/local-map.before" ] && ! same "$LM" "$BK/local-map.after"; then
+        say "맵은 이미 만들어짐(지난번에 확인 전에 끊김): 확인부터 이어서 함"
+    elif mapped "$LM"; then
+        say "이미 들어 있음"; state "done 이미 들어 있습니다."; return 0
+    else
+        put "$LM" "$BK/local-map.before" || { state "failed 백업을 만들지 못했습니다."; return 1; }
+        rm -f "$BK/map-check.before" "$BK/local-map.after"
+        if [ -f "$MC" ]; then put "$MC" "$BK/map-check.before" || { state "failed 백업을 만들지 못했습니다."; return 1; }; fi
+        state "running 맵을 만드는 중입니다(2~5분)."
+        # car.json이 없는 폴더라 HMG-API는 차량 맵으로 고르지 않고, 매퍼가 코드 서명만 참고한다
+        mkdir -p "$REF/ref/any/0" && put "$P/files/iap2.ref.json" "$REF/ref/any/0/iap2.json" 644 \
+            && put "$P/files/iap2.patched.json" "$CAT" 644 || { give_up "정의 파일을 넣지 못함"; return 1; }
+        hmgapid engine map-car --write > "$BK/map-car.txt" 2>&1 || { give_up "맵 만들기 오류(map-car.txt)"; return 1; }
+        clean || { give_up "정의 파일을 되돌리지 못함"; return 1; }
+        mapped "$LM" || { give_up "이 차에서 함수 3개를 모두 찾지 못함(map-car.txt)"; return 1; }
+    fi
+    hmgapid engine verify-map > "$BK/verify-map.txt" 2>&1 || { give_up "차에서 맵 확인 실패(verify-map.txt)"; return 1; }
+    put "$LM" "$BK/local-map.after" || { give_up "결과를 기록하지 못함"; return 1; }
+    sync
+    say "성공: iAP2 함수 3개를 맵에 넣음"
+    state "done 성공: 재부팅하면 적용됩니다."
+}
+
+revert() {
+    [ -d "$BK" ] || { echo "되돌릴 것이 없음"; return 0; }
+    rm -f "$BK/pending"
+    clean || { say "정의 파일을 되돌리지 못함"; return 1; }
+    if [ ! -f "$BK/local-map.before" ]; then say "맵은 바꾼 적 없음"
+    elif ! grep -q "\"product\": \"$(product)\"" "$BK/local-map.before"; then say "내비 버전이 바뀌어 예전 맵을 넣지 않음"
+    elif [ -f "$BK/local-map.after" ] && ! same "$LM" "$BK/local-map.after"; then say "그 뒤에 맵이 새로 만들어져 그대로 둠"
+    else restore_map || { say "맵을 되돌리지 못함"; return 1; }; say "설치 전 맵으로 되돌림(재부팅 뒤 적용)"; fi
+    rm -f "$BK/local-map.before" "$BK/local-map.after" "$BK/map-check.before" "$BK/state" "$BK/tries"
+    return 0
+}
+
+status() {
+    s=; [ -f "$BK/state" ] && read -r s < "$BK/state"
+    if [ -f "$BK/pending" ]; then echo "iAP2 맵: 작업 대기 또는 진행 중입니다. 잠시 뒤 다시 눌러 주세요."
+    elif [ -n "$s" ]; then
+        case "$s" in done*) mapped "$LM" || s="failed 맵이 다시 만들어져 수정이 빠졌습니다. 이 패키지를 다시 설치해 주세요." ;; esac
+        echo "iAP2 맵: ${s#* }"
+    else echo "iAP2 맵: 아직 실행하지 않았습니다."; fi
+}
+
+case "$1" in check) check ;; apply) apply ;; revert) revert ;; status) status ;; *) echo "usage: fix.sh check|apply|revert|status"; exit 2 ;; esac

@@ -1,0 +1,71 @@
+# HMG-API iAP2 Map Fix (V040.261103)
+
+> **시험판 0.1.1입니다. 실차에서 아직 확인하지 않았습니다.** 비공식 커뮤니티 패키지이며, 사용에 따른 책임은 사용자에게 있습니다.
+
+국내 현대·기아·제네시스 Gen5W 내비를 **V040.261103**으로 업데이트한 뒤, HMG-API 1.1.0과 Korea Projection 1.8.2에서 **아이폰에 무선 카플레이 연결 제안이 뜨지 않는 문제**를 고치려는 NEMESIS 패키지입니다.
+
+HMG-API나 Korea Projection의 공식 패키지가 아닙니다. 문제가 생겨도 두 프로젝트에 문의하지 말고 이 저장소의 Issues를 이용해 주세요.
+
+## 원인
+
+HMG-API 1.1.0은 iAP2 앱(`com.tcc.iap2server`)의 함수를 이름으로 찾습니다. 261103에서는 이 앱의 이름이 난독화되어 iAP2 항목 10개를 찾지 못합니다. Korea Projection의 무선 모드는 연결에 필요한 함수가 없으면 연결을 요청하지 않고 아래 기록을 남깁니다.
+
+```
+bridge: iap2.service.set_device_serial isn't mapped on this car, Bluetooth iAP2 session not requested
+```
+
+관련 이슈: [Open-HMG/HMG-API #518](https://github.com/Open-HMG/HMG-API/issues/518)
+
+## 하는 일
+
+HMG-API의 차량 맵을 이 차에서 한 번 다시 만들어 함수 3개를 추가합니다.
+
+| 항목 | 찾는 방법 |
+|---|---|
+| `iap2.service.set_device_serial` | 함수 안의 문자열 |
+| `iap2.service.receive_connect` | 코드 서명 |
+| `iap2.service.receive_disconnect` | 코드 서명 |
+
+- 하나라도 정확히 찾지 못하거나 HMG-API의 `verify-map`에 실패하면 원래 맵으로 되돌립니다.
+- 바뀌는 파일은 `/data/hmgapi/state/`의 `local-map.json`과 `map-check.json`입니다. `/system`은 건드리지 않습니다.
+- HMG-API의 정의 파일(`maps/catalogue/iap2.json`)은 맵을 만드는 동안만 바꾸고 되돌립니다.
+
+## 조건
+
+- 국내 내비 V040.261103
+- HMG-API 1.1.0 (2.0에서는 설치를 거부합니다)
+- Korea Projection 1.8.2로 설정을 마친 차 (이 차에서 만든 HMG-API 맵이 필요합니다)
+
+## 설치
+
+1. `HMG-API-iAP2-Map-Fix-<버전>-USB.zip`을 FAT32 USB 맨 위에 풉니다. `packages` 안의 zip은 풀지 않습니다.
+2. 정차 상태에서 USB를 꽂고 NEMESIS Manager에서 설치합니다.
+3. 2~5분 기다린 뒤 이 패키지의 **Launch**를 누릅니다. 그동안 시동을 끄지 마세요.
+4. "성공"이 나오면 재부팅하고, 아이폰과 내비의 블루투스 등록을 서로 지운 뒤 다시 연결합니다.
+
+되돌리려면 NEMESIS Manager에서 패키지를 삭제하고 재부팅합니다.
+
+## 확인
+
+Korea Projection 제보 파일의 `3-log.txt`에 `Bluetooth iAP2 session requested, component …`가 있으면 수정이 적용된 것입니다.
+
+패키지 기록은 `/data/nemesis/backup/local.hmgapi.iap2.v040/`의 `fix.log`, `map-car.txt`, `verify-map.txt`입니다.
+
+## 한계
+
+- 연결 요청이 나간 뒤 261103에서 다른 문제가 나올 수 있습니다.
+- 카플레이의 계기판·HUD 길안내는 고치지 않습니다.
+- HMG-API 공식 무선 모드(2.2.0)는 이 패치만으로 켜지지 않습니다.
+
+## 빌드와 시험
+
+```
+./build.sh
+HMGAPI_DIR=<HMG-API v1.1.0 폴더> bash test/run.sh
+```
+
+시험은 HMG-API 1.1.0의 실제 엔진과 시험용 dex로 모의 환경에서 돌립니다. Java(JDK)와 Python 3이 필요합니다. 순정 파일로 한 시험은 아닙니다.
+
+## 라이선스
+
+AGPL-3.0. 출처는 [NOTICE.md](NOTICE.md)에 있습니다.

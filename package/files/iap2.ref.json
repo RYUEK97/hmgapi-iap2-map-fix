@@ -1,0 +1,20 @@
+{
+  "iap2.service.receive_connect": {
+    "method": "receiveConnect",
+    "params": [
+      "int"
+    ],
+    "ret": "void",
+    "static": false,
+    "sig": "952871bb0d50b32c"
+  },
+  "iap2.service.receive_disconnect": {
+    "method": "receiveDisconnect",
+    "params": [
+      "int"
+    ],
+    "ret": "void",
+    "static": false,
+    "sig": "cf5064196f995665"
+  }
+}
