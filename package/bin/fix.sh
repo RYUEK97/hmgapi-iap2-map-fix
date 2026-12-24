@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # HMG-API 1.1.0의 차량 맵(state/local-map.json)에 261103의 iAP2 연결 함수 3개를 넣는다.
-# iAP2 앱의 원본이 확인된 것과 같으면 카플레이 계기판 길안내 항목 3개도 넣는다.
+# 이 차의 iAP2 앱에서 길안내 스위치를 확실히 찾으면 카플레이 계기판 길안내 항목 3개도 넣는다.
 #   fix.sh check | apply | revert | status
 # 바꾸는 것: state/local-map.json, state/map-check.json (둘 다 HMG-API 엔진이 다시 씀).
 # maps/catalogue/iap2.json과 maps/zz-iap2fix는 맵을 만드는 동안만 바꾸고 끝나면 되돌린다.
@@ -31,13 +31,20 @@ count() { n=0; f=$1; shift; for id in "$@"; do grep -q "\"$id\": {" "$f" 2>/dev/
 found() { count "$1" $IDS; }
 mapped() { [ "$(found "$1")" = 3 ]; }
 tbt_mapped() { [ "$(count "$1" $TBT)" = 3 ]; }
-# 길안내 항목(route_guidance)의 이름 u는 이 원본 앱에서만 확인했다. 이름은 빌드마다 바뀔 수 있어, 앱 파일에 남아 있는
-# 원본 dex의 SHA-1(odex 머리 40바이트 + dex 머리의 signature 12..31)이 같을 때만 쓴다. 다르거나 읽지 못하면 넣지 않는다.
-same_app() {
-    dd if="$ROOT/system/app/Iap2ServerApp.odex" of="$BK/dexsig" bs=1 skip=52 count=20 2>/dev/null
-    same "$BK/dexsig" "$P/files/iap2.dexsig"; q=$?; rm -f "$BK/dexsig"; return $q
+# 길안내 스위치의 이름은 빌드마다 바뀔 수 있어, 이 차의 앱 코드를 files/rgprobe.jar(원본 probe/RgProbe.java)로 읽어 찾는다.
+# 앱 안의 두 근거가 같은 필드를 가리킬 때만 답이 나온다. 그 이름을 넣은 정의 파일을 $BK에 만든다. 못 찾으면 길안내는 넣지 않는다.
+make_tbt() {
+    rm -f "$BK/iap2.tbt.json"
+    a=$(CLASSPATH="$P/files/rgprobe.jar" ${APP_PROCESS:-/system/bin/app_process} /system/bin RgProbe "$ROOT/system/app/Iap2ServerApp.odex" 2>/dev/null)
+    rm -f "$ROOT/data/dalvik-cache/data@nemesis@apps@local.hmgapi.iap2.v040@files@rgprobe.jar@classes.dex"
+    say "길안내 찾기: ${a:-답 없음}"
+    set -- $a
+    [ $# = 4 ] && [ "$1" = OK ] || return 1
+    case "$4" in *[!A-Za-z0-9_]*) return 1 ;; esac
+    { cat "$P/files/iap2.tbt.1" && echo "\"$4\"" && cat "$P/files/iap2.tbt.2"; } > "$BK/iap2.tbt.json" || return 1
+    RGC=$2; RGM=$3; RGF=$4
 }
-is_ours() { same "$CAT" "$P/files/iap2.patched.json" || same "$CAT" "$P/files/iap2.tbt.json"; }
+is_ours() { same "$CAT" "$P/files/iap2.patched.json" || same "$CAT" "$BK/iap2.tbt.json"; }
 
 check() {
     pr=$(product)
@@ -79,16 +86,16 @@ give_up() {
     return 1
 }
 
-tbt_note() { if tbt_mapped "$LM"; then echo " 카플레이 계기판 길안내도 등록했습니다."; else echo " 이 차의 iAP2 앱은 아직 확인되지 않아 계기판 길안내는 넣지 않았습니다."; fi; }
+tbt_note() { if tbt_mapped "$LM"; then echo " 카플레이 계기판 길안내도 등록했습니다."; else echo " 이 차에서는 길안내 항목을 확실히 찾지 못해 계기판 길안내는 넣지 않았습니다."; fi; }
 
 apply() {
     mkdir -p "$BK" || return 1
     w=$(check) || { say "$w"; state "failed iAP2 맵 등록 실패: $w"; return 1; }
     clean
-    def=patched; same_app && def=tbt
+    def=$P/files/iap2.patched.json; make_tbt && def=$BK/iap2.tbt.json
     if mapped "$LM" && [ -f "$BK/local-map.before" ] && ! same "$LM" "$BK/local-map.after"; then
         say "맵은 이미 만들어짐(지난번에 확인 전에 끊김): 확인부터 이어서 함"
-    elif mapped "$LM" && { [ $def = patched ] || tbt_mapped "$LM"; }; then
+    elif mapped "$LM" && { [ "$def" = "$P/files/iap2.patched.json" ] || tbt_mapped "$LM"; }; then
         say "이미 들어 있음"; state "done iAP2 3/3개가 이미 등록되어 있습니다.$(tbt_note)"; return 0
     else
         # 앞 버전이 만든 맵에 길안내만 더할 때: 처음 백업(before)은 두고, 실패하면 지금 맵(prev)으로 돌아간다
@@ -97,10 +104,14 @@ apply() {
         state "running iAP2 맵을 만드는 중입니다(2~5분)."
         # car.json이 없는 폴더라 HMG-API는 차량 맵으로 고르지 않고, 매퍼가 코드 서명만 참고한다
         mkdir -p "$REF/ref/any/0" && put "$P/files/iap2.ref.json" "$REF/ref/any/0/iap2.json" 644 \
-            && put "$P/files/iap2.$def.json" "$CAT" 644 || { give_up "정의 파일을 넣지 못함"; return 1; }
+            && put "$def" "$CAT" 644 || { give_up "정의 파일을 넣지 못함"; return 1; }
         hmgapid engine map-car --write > "$BK/map-car.txt" 2>&1 || { give_up "맵 만들기 오류(map-car.txt)"; return 1; }
         clean || { give_up "정의 파일을 되돌리지 못함"; return 1; }
         mapped "$LM" || { give_up "$(found "$LM")/3개만 찾음"; return 1; }
+        # HMG-API가 찾은 클래스·함수·필드가 탐색 결과와 다르면 쓰지 않는다
+        if tbt_mapped "$LM" && ! { grep -q "\"class\": \"$RGC\"" "$LM" && grep -q "\"method\": \"$RGM\"" "$LM" && grep -q "\"field\": \"$RGF\"" "$LM"; }; then
+            give_up "길안내 항목이 서로 맞지 않음"; return 1
+        fi
     fi
     hmgapid engine verify-map > "$BK/verify-map.txt" 2>&1 || { give_up "차에서 맵 확인 실패(verify-map.txt)"; return 1; }
     put "$LM" "$BK/local-map.after" || { give_up "결과를 기록하지 못함"; return 1; }
@@ -117,7 +128,7 @@ revert() {
     elif ! grep -q "\"product\": \"$(product)\"" "$BK/local-map.before"; then say "내비 버전이 바뀌어 예전 맵을 넣지 않음"
     elif [ -f "$BK/local-map.after" ] && ! same "$LM" "$BK/local-map.after"; then say "그 뒤에 맵이 새로 만들어져 그대로 둠"
     else restore_map before || { say "맵을 되돌리지 못함"; return 1; }; say "설치 전 맵으로 되돌림(재부팅 뒤 적용)"; fi
-    rm -f "$BK/local-map.before" "$BK/local-map.after" "$BK/map-check.before" "$BK/local-map.prev" "$BK/map-check.prev" "$BK/state" "$BK/tries"
+    rm -f "$BK/local-map.before" "$BK/local-map.after" "$BK/map-check.before" "$BK/local-map.prev" "$BK/map-check.prev" "$BK/iap2.tbt.json" "$BK/state" "$BK/tries"
     return 0
 }
 

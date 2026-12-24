@@ -1,0 +1,38 @@
+{
+  "app": "iap2",
+  "package": "com.tcc.iap2server",
+  "files": [
+    "/system/app/Iap2ServerApp.odex"
+  ],
+  "points": [
+    {
+      "id": "iap2.init_info",
+      "kind": "class",
+      "find": {
+        "package": "com.tcc.iap2server",
+        "strings": [
+          "persist.sys.iap2.eaprotocol",
+          "persist.sys.iap2.vehicleinfo"
+        ]
+      },
+      "about": "what the head unit tells an iPhone it supports (iAP2 identification)"
+    },
+    {
+      "id": "iap2.init_info.check_supports_features",
+      "kind": "method",
+      "of": "iap2.init_info",
+      "find": {
+        "params": [],
+        "ret": "void",
+        "strings": [
+          "persist.sys.iap2.eaprotocol"
+        ]
+      },
+      "about": "sets the supported-feature flags; route guidance only if stepofspec >= 999 (US/Canada: 105)"
+    },
+    {
+      "id": "iap2.init_info.route_guidance",
+      "kind": "field",
+      "of": "iap2.init_info",
+      "find": {
+        "name":

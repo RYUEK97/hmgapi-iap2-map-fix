@@ -13,10 +13,12 @@ shift
 [ "\$1" = verify-map ] && [ -f $T/vfail ] && export HMGAPI_TEST_MAPCHECK=fail:iap2.service.receive_connect || export HMGAPI_TEST_MAPCHECK=pass
 HMGAPI_ROOT=$T/r HMGAPI_HOST=1 exec $J -cp $T/cp hmgapi.engine.Engine "\$@"
 S
+mkdir $T/rp; javac --release 8 -Xlint:-options -d $T/rp $X/probe/RgProbe.java 2>/dev/null
+printf '#!/bin/sh\n[ -f "$CLASSPATH" ] || exit 1\nunset CLASSPATH; shift; exec '$J' -cp '$T'/rp "$@"\n' > $T/bin/app_process
 chmod +x $T/bin/*; ok=0; bad=0
 t() { if [ "$2" = "$3" ]; then ok=$((ok+1)); echo "ok   $1"; else bad=$((bad+1)); echo "FAIL $1: [$2] / [$3]"; fi; }
 has() { case "$3" in *"$2"*) t "$1" y y;; *) t "$1" "$2" "$3";; esac; }
-r() { (cd $A && env -i PATH=$T/bin:$T/bin2 ROOT=$T/r IAP2FIX_DIR=$A sh "$@" 2>&1); }
+r() { (cd $A && env -i PATH=$T/bin:$T/bin2 ROOT=$T/r APP_PROCESS=app_process IAP2FIX_DIR=$A sh "$@" 2>&1); }
 eng() { $T/bin/hmgapid engine "$@"; }
 D=$T/r/data/hmgapi; A=$T/r/data/nemesis/apps/local.hmgapi.iap2.v040; BK=$T/r/data/nemesis/backup/local.hmgapi.iap2.v040
 setup() { # setup <dex variant> <real|test sig>
@@ -49,13 +51,15 @@ r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵과 확인 기록으�
 r scripts/postinstall.sh >/dev/null; r bin/service.sh; eng map-car --write >/dev/null; has "맵이 다시 만들어지면 알림" "다시 설치" "$(r bin/fix.sh status)"
 cp $D/state/local-map.json $T/lm2; r scripts/preuninstall.sh >/dev/null; t "그 뒤 삭제: 새 맵은 건드리지 않음" y "$(cmp -s $D/state/local-map.json $T/lm2 && echo y)"
 tb() { python3 -c 'import json;d=json.load(open("'$D'/state/local-map.json"))["points"];print(d.get("iap2.init_info",{}).get("class","-").split(".")[-1],*[d.get("iap2.init_info."+k,{}).get(m,"-") for k,m in(("check_supports_features","method"),("route_guidance","field"))])'; }
-has "확인 안 된 앱: 길안내 제외를 알림" "길안내는 넣지 않았" "$(grep -h 등록 $T/am | head -1)"
-echo "--- 확인된 앱: 길안내도"; setup tbt test; printf 'original-app-sha1-20' > $A/files/iap2.dexsig
+has "근거가 없는 앱: 길안내 제외를 알림" "길안내는 넣지 않았" "$(grep -h 등록 $T/am | head -1)"
+echo "--- 근거가 있는 앱: 길안내도"; setup tbt test
 r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; t "maps/ 원래대로" y "$(maps_same)"
-t "6개만 늘어남" 6 "$(python3 -c 'import json;a=json.load(open("'$T/lm0'"));b=json.load(open("'$D'/state/local-map.json"));print(len(b["points"])-len(a["points"]))')"; t "임시 파일 없음" "" "$(ls $BK | grep -E 'prev|dexsig')"
+t "6개만 늘어남" 6 "$(python3 -c 'import json;a=json.load(open("'$T/lm0'"));b=json.load(open("'$D'/state/local-map.json"));print(len(b["points"])-len(a["points"]))')"; t "임시 파일 없음" "" "$(ls $BK | grep -E 'prev')"
 r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
-echo "--- 이름만 같고 원본이 다른 앱"; setup tbt test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내는 넣지 않음" "- - -" "$(tb)"
-echo "--- 0.1.2로 만든 맵에 길안내만 더하기"; cp $D/state/local-map.json $T/lm12; printf 'original-app-sha1-20' > $A/files/iap2.dexsig; r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh
+echo "--- 이름이 다른 앱"; setup tbt2 test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "그 차의 이름으로" "c k aZ" "$(tb)"
+echo "--- 두 근거가 다른 필드를 가리킴"; setup tbtbad test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내는 넣지 않음" "- - -" "$(tb)"
+echo "--- 0.1.2로 만든 맵에 길안내만 더하기"; cp $D/state/local-map.json $T/lm12; python3 $X/test/mkdex.py tbt $T/r/system/app/Iap2ServerApp.odex;
+ r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh
 t "실패하면 0.1.2 맵으로(연결은 유지)" y "$(cmp -s $D/state/local-map.json $T/lm12 && echo y)"; rm $T/vfail; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "성공" "c j u" "$(tb)"
 r scripts/preuninstall.sh >/dev/null; t "삭제하면 맨 처음 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
 if [ -n "$REAL_ODEX" ]; then echo "--- 실제 앱 파일(저장소에 없음)"; setup good real; cp "$REAL_ODEX" $T/r/system/app/Iap2ServerApp.odex; eng map-car --write >/dev/null; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; fi
