@@ -2,7 +2,7 @@
 # 실제 HMG-API 1.1.0 엔진(java)과 시험용 dex로 패키지 스크립트를 돌린다. verify-map은 엔진의 시험용 대역을 쓴다
 X=$(cd "$(dirname "$0")/.." && pwd); H=$(cd "${HMGAPI_DIR:?HMG-API v1.1.0 폴더를 HMGAPI_DIR로 지정}" && pwd) || exit 1; T=$(mktemp -d); trap 'rm -rf $T' EXIT; unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 mkdir $T/cp $T/bin; (cd $H && sh tools/engine-classes.sh $T/cp 2>/dev/null)
-for c in sh cat grep cmp chmod mv rm mkdir sleep sync ls; do ln -s $(type -P $c) $T/bin/$c; done; mkdir $T/bin2; ln -s /usr/bin/rm $T/bin2/rm; J=$(command -v java)
+for c in sh dd cat grep cmp chmod mv rm mkdir sleep sync ls; do ln -s $(type -P $c) $T/bin/$c; done; mkdir $T/bin2; ln -s /usr/bin/rm $T/bin2/rm; J=$(command -v java)
 printf '#!/bin/sh\ncase $1 in ro.build.product) cat '$T'/product;; sys.boot_completed) echo 1;; esac\n' > $T/bin/getprop
 printf '#!/bin/sh\necho "$*" >> '$T'/am\n[ "$1" = start ] && [ -f '$T'/nopopup ] && echo "Error: Activity class does not exist."\nexit 0\n' > $T/bin/am
 cat > $T/bin/hmgapid <<S
@@ -48,6 +48,17 @@ r bin/service.sh; t "다음 부팅: 알림 없음" 1 "$(grep -c . $T/am)"; t "�
 r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵과 확인 기록으로" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
 r scripts/postinstall.sh >/dev/null; r bin/service.sh; eng map-car --write >/dev/null; has "맵이 다시 만들어지면 알림" "다시 설치" "$(r bin/fix.sh status)"
 cp $D/state/local-map.json $T/lm2; r scripts/preuninstall.sh >/dev/null; t "그 뒤 삭제: 새 맵은 건드리지 않음" y "$(cmp -s $D/state/local-map.json $T/lm2 && echo y)"
+tb() { python3 -c 'import json;d=json.load(open("'$D'/state/local-map.json"))["points"];print(d.get("iap2.init_info",{}).get("class","-").split(".")[-1],*[d.get("iap2.init_info."+k,{}).get(m,"-") for k,m in(("check_supports_features","method"),("route_guidance","field"))])'; }
+has "확인 안 된 앱: 길안내 제외를 알림" "길안내는 넣지 않았" "$(grep -h 등록 $T/am | head -1)"
+echo "--- 확인된 앱: 길안내도"; setup tbt test; printf 'original-app-sha1-20' > $A/files/iap2.dexsig
+r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; t "maps/ 원래대로" y "$(maps_same)"
+t "6개만 늘어남" 6 "$(python3 -c 'import json;a=json.load(open("'$T/lm0'"));b=json.load(open("'$D'/state/local-map.json"));print(len(b["points"])-len(a["points"]))')"; t "임시 파일 없음" "" "$(ls $BK | grep -E 'prev|dexsig')"
+r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
+echo "--- 이름만 같고 원본이 다른 앱"; setup tbt test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내는 넣지 않음" "- - -" "$(tb)"
+echo "--- 0.1.2로 만든 맵에 길안내만 더하기"; cp $D/state/local-map.json $T/lm12; printf 'original-app-sha1-20' > $A/files/iap2.dexsig; r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh
+t "실패하면 0.1.2 맵으로(연결은 유지)" y "$(cmp -s $D/state/local-map.json $T/lm12 && echo y)"; rm $T/vfail; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "성공" "c j u" "$(tb)"
+r scripts/preuninstall.sh >/dev/null; t "삭제하면 맨 처음 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
+if [ -n "$REAL_ODEX" ]; then echo "--- 실제 앱 파일(저장소에 없음)"; setup good real; cp "$REAL_ODEX" $T/r/system/app/Iap2ServerApp.odex; eng map-car --write >/dev/null; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; fi
 for c in "nosig test 코드가_다른_빌드 2/3개만" "twin test 같은_코드가_둘 2/3개만" "good real 실제_서명은_시험용_코드와_안_맞음 1/3개만"; do set -- $c; echo "--- 거부: $3"; setup $1 $2; r scripts/postinstall.sh >/dev/null; r bin/service.sh
   has "실패로 끝남, 찾은 개수" "$4" "$(r bin/fix.sh status)"; has "실패도 팝업" "$4" "$(cat $T/am)"; t "맵·정의 원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"; done
 echo "--- verify 실패"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh; has "실패 안내" "맵 확인 실패" "$(r bin/fix.sh status)"; t "원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"

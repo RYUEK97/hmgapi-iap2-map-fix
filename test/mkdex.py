@@ -66,8 +66,13 @@ def iap2(variant):
         ('f',(St,),V,0,[0x0e],['Something wrong with onStart() mConnectionManager is null']),('g',(St,),V,0,[0x0e],['other']),
         ('B',(I,),V,0,con,[]),('C',(I,),V,0,DISCONNECT,[]),('D',(I,),V,0,[0x0012]*3+[0x0e],[])]
     if variant=='twin': ms.append(('E',(I,),V,0,CONNECT,[]))
-    return build([(svc,'Landroid/app/Service;',[('cS','J',1),('mLock','Ljava/lang/Object;',1)],ms),
+    init=[('Lcom/tcc/iap2server/c;','Ljava/lang/Object;',[('u',I,1),('q',I,1)],[('j',(),V,0,[0x0e],['persist.sys.iap2.eaprotocol','persist.sys.iap2.vehicleinfo']),('w',(),V,0,[0x0e],[])])] if variant=='tbt' else []
+    return build(init+[(svc,'Landroid/app/Service;',[('cS','J',1),('mLock','Ljava/lang/Object;',1)],ms),
       ('Lcom/tcc/iap2server/f;','Landroid/content/BroadcastReceiver;',[('bX',svc,0)],[('onReceive',('Landroid/content/Context;','Landroid/content/Intent;'),V,0,[0x0e],['android.hardware.usb.action.CARPLAY_DEVICE_ATTACHED'])])])
 if __name__=='__main__':
     if sys.argv[1]=='sigs': print(sig(CONNECT),sig(DISCONNECT))
-    else: open(sys.argv[2],'wb').write(iap2(sys.argv[1]))
+    else:
+        x=bytearray(iap2(sys.argv[1]))
+        if sys.argv[1]=='tbt':   # 차의 odex처럼: 머리 40바이트 + 원본 SHA-1이 든 dex
+            x[12:32]=b'original-app-sha1-20'; x=b'dey\n036\0'+struct.pack('<8I',40,len(x),0,0,0,0,0,0)+x
+        open(sys.argv[2],'wb').write(x)

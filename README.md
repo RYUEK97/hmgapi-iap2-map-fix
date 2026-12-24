@@ -26,7 +26,9 @@ HMG-API의 차량 맵을 이 차에서 한 번 다시 만들어 함수 3개를 �
 | `iap2.service.receive_connect` | 코드 서명 |
 | `iap2.service.receive_disconnect` | 코드 서명 |
 
-- 하나라도 정확히 찾지 못하거나 HMG-API의 `verify-map`에 실패하면 원래 맵으로 되돌립니다.
+0.1.3부터는 **카플레이 계기판·HUD 길안내**에 필요한 항목 3개(`iap2.init_info`, `check_supports_features`, `route_guidance`)도 넣습니다. 단, 차의 iAP2 앱 원본(SHA-1)이 확인된 것과 같을 때만입니다. 지금 확인된 것은 K5 `DL3.KOR.0000.V040.001.261103`의 앱입니다. 다르면 연결 함수 3개만 넣고 결과 팝업에 알려 줍니다. 길안내는 아직 실차에서 확인하지 않았습니다.
+
+- 연결 함수를 하나라도 정확히 찾지 못하거나 HMG-API의 `verify-map`에 실패하면 원래 맵으로 되돌립니다.
 - 바뀌는 파일은 `/data/hmgapi/state/`의 `local-map.json`과 `map-check.json`입니다. `/system`은 건드리지 않습니다.
 - HMG-API의 정의 파일(`maps/catalogue/iap2.json`)은 맵을 만드는 동안만 바꾸고 되돌립니다.
 
@@ -63,7 +65,7 @@ Korea Projection 제보 파일의 `3-log.txt`에 `Bluetooth iAP2 session request
 ## 한계
 
 - 연결 요청이 나간 뒤 261103에서 다른 문제가 나올 수 있습니다.
-- 카플레이의 계기판·HUD 길안내는 고치지 않습니다.
+- 계기판·HUD 길안내는 iAP2 앱이 확인된 차에서만 추가합니다.
 - HMG-API 공식 무선 모드(2.2.0)는 이 패치만으로 켜지지 않습니다.
 
 ## 빌드와 시험
@@ -73,7 +75,7 @@ Korea Projection 제보 파일의 `3-log.txt`에 `Bluetooth iAP2 session request
 HMGAPI_DIR=<HMG-API v1.1.0 폴더> bash test/run.sh
 ```
 
-시험은 HMG-API 1.1.0의 실제 엔진과 시험용 dex로 모의 환경에서 돌립니다. Java(JDK)와 Python 3이 필요합니다. 순정 파일로 한 시험은 아닙니다.
+시험은 HMG-API 1.1.0의 실제 엔진과 시험용 dex로 모의 환경에서 돌립니다. Java(JDK)와 Python 3이 필요합니다. 순정 앱 파일은 저장소에 넣지 않습니다. 가지고 있으면 `REAL_ODEX=<Iap2ServerApp.odex>`로 함께 시험할 수 있습니다.
 
 ## 라이선스
 
