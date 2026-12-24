@@ -9,6 +9,7 @@ cat > $T/bin/hmgapid <<S
 #!/bin/sh
 shift
 [ -f $T/slow ] && [ "\$1" = map-car ] && { /bin/kill -9 \$PPID; exit 1; }
+[ -f $T/slow3 ] && [ "\$1" = map-car ] && { if [ -f $T/once ]; then /bin/kill -9 \$PPID; exit 1; else : > $T/once; fi; }
 [ -f $T/slow2 ] && [ "\$1" = verify-map ] && { /bin/kill -9 \$PPID; exit 1; }
 [ "\$1" = verify-map ] && [ -f $T/vfail ] && export HMGAPI_TEST_MAPCHECK=fail:iap2.service.receive_connect || export HMGAPI_TEST_MAPCHECK=pass
 HMGAPI_ROOT=$T/r HMGAPI_HOST=1 exec $J -cp $T/cp hmgapi.engine.Engine "\$@"
@@ -22,7 +23,7 @@ r() { (cd $A && env -i PATH=$T/bin:$T/bin2 ROOT=$T/r APP_PROCESS=app_process IAP
 eng() { $T/bin/hmgapid engine "$@"; }
 D=$T/r/data/hmgapi; A=$T/r/data/nemesis/apps/local.hmgapi.iap2.v040; BK=$T/r/data/nemesis/backup/local.hmgapi.iap2.v040
 setup() { # setup <dex variant> <real|test sig>
-  rm -rf $T/r $T/vfail $T/slow $T/slow2 $T/am $T/nopopup; mkdir -p $D/state $T/r/system/app $T/r/system/framework $T/r/data/nemesis/apps
+  rm -rf $T/r $T/vfail $T/slow $T/slow2 $T/slow3 $T/once $T/am $T/nopopup; mkdir -p $D/state $T/r/system/app $T/r/system/framework $T/r/data/nemesis/apps
   echo DL3.KOR.0000.V040.001.261103 > $T/product; printf 'ro.build.product=DL3.KOR.0000.V040.001.261103\nro.board.platform=tcc897x\n' > $T/r/props.txt
   (cd $H && python3 tools/maplib.py expand $D/maps >/dev/null); mkdir $D/maps/catalogue; cp $H/core/hookpoints/*.json $D/maps/catalogue/
   python3 -c 'import glob,json; [print(p["id"]) for f in sorted(glob.glob("'$H'/core/hookpoints/*.json")) for p in json.load(open(f))["points"]]' > $D/maps/points.txt
@@ -52,17 +53,20 @@ r scripts/postinstall.sh >/dev/null; r bin/service.sh; eng map-car --write >/dev
 cp $D/state/local-map.json $T/lm2; r scripts/preuninstall.sh >/dev/null; t "그 뒤 삭제: 새 맵은 건드리지 않음" y "$(cmp -s $D/state/local-map.json $T/lm2 && echo y)"
 tb() { python3 -c 'import json;d=json.load(open("'$D'/state/local-map.json"))["points"];print(d.get("iap2.init_info",{}).get("class","-").split(".")[-1],*[d.get("iap2.init_info."+k,{}).get(m,"-") for k,m in(("check_supports_features","method"),("route_guidance","field"))])'; }
 has "근거가 없는 앱: 길안내 제외를 알림" "길안내는 넣지 않았" "$(grep -h 등록 $T/am | head -1)"
-echo "--- 근거가 있는 앱: 길안내도"; setup tbt test
-r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; t "maps/ 원래대로" y "$(maps_same)"
+echo "--- 이름이 모두 같은 앱: u를 그대로"; setup tbt test
+r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; has "대조로 끝남" "모두 같아 u를 씀" "$(cat $BK/fix.log)"; t "탐색 도구는 쓰지 않음" 0 "$(grep -c "길안내 찾기" $BK/fix.log)"; t "maps/ 원래대로" y "$(maps_same)"
 t "6개만 늘어남" 6 "$(python3 -c 'import json;a=json.load(open("'$T/lm0'"));b=json.load(open("'$D'/state/local-map.json"));print(len(b["points"])-len(a["points"]))')"; t "임시 파일 없음" "" "$(ls $BK | grep -E 'prev')"
 r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
-echo "--- 이름이 다른 앱"; setup tbt2 test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "그 차의 이름으로" "c k aZ" "$(tb)"
+echo "--- u는 있지만 다른 기능인 앱"; setup tbt3 test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "u가 아니라 찾은 이름으로" "c k q" "$(tb)"; t "연결 3개" "f B C" "$(pts)"; t "maps/ 원래대로" y "$(maps_same)"
+r scripts/preuninstall.sh >/dev/null; t "삭제: 원래 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
+echo "--- 그 앱에서 u로 만든 직후 전원 꺼짐"; setup tbt3 test; r scripts/postinstall.sh >/dev/null; touch $T/slow3; r bin/fix.sh apply >/dev/null; t "잘못된 u가 든 채 멈춤" "c k u" "$(tb)"; rm $T/slow3; r bin/service.sh; t "다음 부팅에 대조부터 다시" "c k q" "$(tb)"; t "maps/ 원래대로" y "$(maps_same)"
+echo "--- 이름이 다르고 u가 없는 앱"; setup tbt2 test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "그 차의 이름으로" "c k aZ" "$(tb)"
 echo "--- 두 근거가 다른 필드를 가리킴"; setup tbtbad test; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내는 넣지 않음" "- - -" "$(tb)"
 echo "--- 0.1.2로 만든 맵에 길안내만 더하기"; cp $D/state/local-map.json $T/lm12; python3 $X/test/mkdex.py tbt $T/r/system/app/Iap2ServerApp.odex;
  r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh
 t "실패하면 0.1.2 맵으로(연결은 유지)" y "$(cmp -s $D/state/local-map.json $T/lm12 && echo y)"; rm $T/vfail; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "성공" "c j u" "$(tb)"
 r scripts/preuninstall.sh >/dev/null; t "삭제하면 맨 처음 맵" yy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo y)"
-if [ -n "$REAL_ODEX" ]; then echo "--- 실제 앱 파일(저장소에 없음)"; setup good real; cp "$REAL_ODEX" $T/r/system/app/Iap2ServerApp.odex; eng map-car --write >/dev/null; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; fi
+if [ -n "$REAL_ODEX" ]; then echo "--- 실제 앱 파일(저장소에 없음)"; setup good real; cp "$REAL_ODEX" $T/r/system/app/Iap2ServerApp.odex; eng map-car --write >/dev/null; r scripts/postinstall.sh >/dev/null; r bin/service.sh; t "연결 3개" "f B C" "$(pts)"; t "길안내 3개" "c j u" "$(tb)"; has "알림" "길안내도 등록" "$(cat $T/am)"; has "대조로 끝남" "모두 같아 u를 씀" "$(cat $BK/fix.log)"; fi
 for c in "nosig test 코드가_다른_빌드 2/3개만" "twin test 같은_코드가_둘 2/3개만" "good real 실제_서명은_시험용_코드와_안_맞음 1/3개만"; do set -- $c; echo "--- 거부: $3"; setup $1 $2; r scripts/postinstall.sh >/dev/null; r bin/service.sh
   has "실패로 끝남, 찾은 개수" "$4" "$(r bin/fix.sh status)"; has "실패도 팝업" "$4" "$(cat $T/am)"; t "맵·정의 원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"; done
 echo "--- verify 실패"; setup good test; r scripts/postinstall.sh >/dev/null; touch $T/vfail; r bin/service.sh; has "실패 안내" "맵 확인 실패" "$(r bin/fix.sh status)"; t "원래대로" yyy "$(cmp -s $D/state/local-map.json $T/lm0 && echo -n y; cmp -s $D/state/map-check.json $T/mc0 && echo -n y; maps_same)"

@@ -71,8 +71,8 @@ def iap2(variant):
     if variant=='twin': ms.append(('E',(I,),V,0,CONNECT,[]))
     init=[]
     if variant.startswith('tbt'):   # 길안내 스위치: 속성을 넣는 필드와 로그가 출력하는 필드
-        mn,rg,lg=('k','aZ','aZ') if variant=='tbt2' else ('j','u','q' if variant=='tbtbad' else 'u'); C='Lcom/tcc/iap2server/c;'
-        init=[(C,'Ljava/lang/Object;',[(rg,I,1),('q',I,1)],[(mn,(),V,0,[('s','persist.sys.iap2.eaprotocol'),('s','persist.sys.iap2.vehicleinfo'),('put',C,'q'),
+        mn,rg,lg={'tbt':('j','u','u'),'tbt2':('k','aZ','aZ'),'tbt3':('k','q','q'),'tbtbad':('k','u','q')}[variant]; C='Lcom/tcc/iap2server/c;'
+        init=[(C,'Ljava/lang/Object;',[(x,I,1) for x in sorted({rg,'q','u'} if variant!='tbt2' else {rg,'q'})],[(mn,(),V,0,[('s','persist.sys.iap2.eaprotocol'),('s','persist.sys.iap2.vehicleinfo'),('put',C,'q'),
             ('s','persist.sys.iap2.route'),('get',C,rg),('put',C,rg),('s','x iAP2UsedRouteGuidance['),('get',C,lg),0x0e],[]),('w',(),V,0,[0x0e],[])])]
     return build(init+[(svc,'Landroid/app/Service;',[('cS','J',1),('mLock','Ljava/lang/Object;',1)],ms),
       ('Lcom/tcc/iap2server/f;','Landroid/content/BroadcastReceiver;',[('bX',svc,0)],[('onReceive',('Landroid/content/Context;','Landroid/content/Intent;'),V,0,[0x0e],['android.hardware.usb.action.CARPLAY_DEVICE_ATTACHED'])])])

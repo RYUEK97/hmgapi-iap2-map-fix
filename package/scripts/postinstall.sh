@@ -6,4 +6,4 @@ IAP2FIX_DIR=$PWD sh ./bin/fix.sh check || exit 1
 mkdir -p "$BK" || exit 1
 rm -f "$BK/tries" "$BK/state"
 : > "$BK/pending"
-echo "2~5분 뒤 결과 팝업이 뜹니다. 그때까지 시동을 끄지 마세요."
+echo "2~10분 뒤 결과 팝업이 뜹니다. 그때까지 시동을 끄지 마세요."
